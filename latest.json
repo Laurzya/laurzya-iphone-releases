@@ -1,0 +1,10 @@
+{
+  "version": "2.2.0",
+  "notes": "### Nouveautés\n- Connexion Wi-Fi : photos, fichiers d'applis et batterie sans câble, après une activation avec le câble.\n- La restauration a son propre onglet « Restaurer ».\n- Sauvegarder, restaurer et installer un IPA demandent toujours le câble.",
+  "notes_en": "### What's new\n- Wi-Fi connection: photos, app files and battery without a cable, after turning it on once with the cable.\n- Restoring now has its own “Restore” tab.\n- Backing up, restoring and installing an IPA still need the cable.",
+  "notes_es": "### Novedades\n- Conexión Wi-Fi: fotos, archivos de aplicaciones y batería sin cable, tras activarla una vez con el cable.\n- La restauración tiene su propia pestaña «Restaurar».\n- Copiar, restaurar e instalar un IPA siguen necesitando el cable.",
+  "deb": {
+    "file": "2.2.0/laurzya-iphone_2.2.0_amd64.deb",
+    "sha256": "fec7f9cfb7d9957148d4a56509aa92d3885ccb9cfda424df1a7cd42cc6d13b58"
+  }
+}
