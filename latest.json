@@ -1,10 +1,10 @@
 {
-  "version": "2.2.1",
-  "notes": "### Corrections\n- Wi-Fi : si la box ou un pare-feu bloque l'annonce de l'iPhone, l'appli le cherche directement sur le réseau local.\n- L'écran n'est plus vidé quand tu retires le câble.\n- Nouveau bouton « Chercher en Wi-Fi », avec une explication si l'iPhone ne répond pas.",
-  "notes_en": "### Fixes\n- Wi-Fi: if the router or a firewall blocks the iPhone's announcement, the app looks for it directly on the local network.\n- The screen is no longer cleared when you unplug the cable.\n- New “Search over Wi-Fi” button, with an explanation if the iPhone does not answer.",
-  "notes_es": "### Correcciones\n- Wi-Fi: si el router o un cortafuegos bloquea el anuncio del iPhone, la aplicación lo busca directamente en la red local.\n- La pantalla ya no se vacía al quitar el cable.\n- Nuevo botón «Buscar por Wi-Fi», con una explicación si el iPhone no responde.",
+  "version": "3.0.0",
+  "notes": "### Nouveautés\n- Laurzya iPhone devient Laurzya Mobile. Tes réglages et tes raccourcis sont gardés.\n- Téléphones Android : photos et vidéos, fichiers, batterie, stockage et installation d'APK, avec le câble ou en Wi-Fi.\n- Un guide aide à autoriser un téléphone Android, et tu choisis le téléphone quand deux sont branchés.\n### Corrections\n- Wi-Fi : l'appli n'annonce plus un échec alors que l'iPhone vient d'être trouvé.",
+  "notes_en": "### New\n- Laurzya iPhone becomes Laurzya Mobile. Your settings and shortcuts are kept.\n- Android phones: photos and videos, files, battery, storage and APK installation, by cable or over Wi-Fi.\n- A guide helps you authorise an Android phone, and you choose the phone when two are connected.\n### Fixes\n- Wi-Fi: the app no longer reports a failure when the iPhone has just been found.",
+  "notes_es": "### Novedades\n- Laurzya iPhone pasa a ser Laurzya Mobile. Se conservan tus ajustes y accesos directos.\n- Teléfonos Android: fotos y vídeos, archivos, batería, almacenamiento e instalación de APK, por cable o por Wi-Fi.\n- Una guía ayuda a autorizar un teléfono Android, y eliges el teléfono cuando hay dos conectados.\n### Correcciones\n- Wi-Fi: la aplicación ya no anuncia un fallo cuando el iPhone acaba de ser encontrado.",
   "deb": {
-    "file": "2.2.1/laurzya-iphone_2.2.1_amd64.deb",
-    "sha256": "2e4bf0a1994ec9dc6be53ddd15fa4e240c896cefab49826da6e27a69fc09f5b9"
+    "file": "3.0.0/laurzya-mobile_3.0.0_amd64.deb",
+    "sha256": "ac995aad10a500335971cadb887051b8a99346b4ccac4a8c1721a8d99382c30f"
   }
 }
