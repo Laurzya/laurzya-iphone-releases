@@ -5,7 +5,7 @@ Anciennement « Laurzya iPhone ».
 Récupérer les photos et les fichiers de son iPhone ou de son téléphone Android sous Linux, gamme [Laurzya](https://laurzya.com).
 **iPhone :** photos et vidéos (HEIC en JPG), fichiers d'applis comme VLC, batterie et stockage, sauvegarde et restauration, installation d'IPA déjà signés.
 
-**Android :** photos et vidéos, fichiers, batterie et stockage, installation d'APK. Il faut activer le débogage USB, l'application montre comment faire. Essayé avec un téléphone simulé seulement pour l'instant.
+**Android :** photos et vidéos, fichiers, batterie et stockage, installation d'APK. Il faut activer le débogage USB, l'application montre comment faire. Essayé avec Android 11 et 16 dans l'émulateur de Google, pas encore avec un vrai téléphone.
 
 Avec le câble, et en Wi-Fi pour les photos, les fichiers et la batterie. Sans compte ni publicité. Français, English, español.
 
