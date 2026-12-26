@@ -1,0 +1,2 @@
+{ "productName": "laurzya-mobile", "mainBinaryName": "laurzya-mobile", "version": "0.0.1", "identifier": "com.laurzya.essai",
+  "build": { "frontendDist": "../src" }, "app": { "windows": [ { "label": "main", "title": "Essai", "width": 600, "height": 300 } ] }, "bundle": { "active": true } }
