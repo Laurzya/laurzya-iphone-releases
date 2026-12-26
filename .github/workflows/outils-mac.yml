@@ -1,0 +1,31 @@
+name: Outils libres pour Mac
+# Seulement des logiciels libres, compilés depuis leurs sources officielles. Le code de Laurzya Mobile n'est pas ici.
+on:
+  push:
+    branches: [ "claude/project-thread-cfd0h2" ]
+    paths: [ "outils-mac/**", ".github/workflows/outils-mac.yml" ]
+permissions: { contents: write }
+jobs:
+  construire:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install autoconf automake libtool pkgconf 2>&1 | tail -2
+      - run: bash outils-mac/construire.sh "$RUNNER_TEMP/w"
+      - run: mkdir o && tar xJf "$RUNNER_TEMP/w/laurzya-outils-mac.tar.xz" -C o && bash outils-mac/essai.sh "$PWD/o" 2>&1 | tee essai-arm.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: outils, path: "${{ runner.temp }}/w/laurzya-outils-mac.tar.xz" }
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release delete outils-mac --yes --cleanup-tag || true
+          gh release create outils-mac --target "$GITHUB_SHA" --prerelease --title "Outils libres pour Mac" --notes "Logiciels libres utilisés par Laurzya Mobile sur Mac, compilés par outils-mac/construire.sh." "$RUNNER_TEMP/w/laurzya-outils-mac.tar.xz" essai-arm.txt
+  intel:
+    needs: construire
+    runs-on: macos-15-intel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: outils }
+      - run: mkdir o && tar xJf laurzya-outils-mac.tar.xz -C o && bash outils-mac/essai.sh "$PWD/o"
