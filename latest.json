@@ -1,14 +1,10 @@
 {
-  "version": "3.0.0",
-  "notes": "### Nouveautés\n- Laurzya iPhone devient Laurzya Mobile. Tes réglages et tes raccourcis sont gardés.\n- Téléphones Android : photos et vidéos, fichiers, batterie, stockage et installation d'APK, avec le câble ou en Wi-Fi.\n- Un guide aide à autoriser un téléphone Android, et tu choisis le téléphone quand deux sont branchés.\n### Corrections\n- Wi-Fi : l'appli n'annonce plus un échec alors que l'iPhone vient d'être trouvé.",
-  "notes_en": "### New\n- Laurzya iPhone becomes Laurzya Mobile. Your settings and shortcuts are kept.\n- Android phones: photos and videos, files, battery, storage and APK installation, by cable or over Wi-Fi.\n- A guide helps you authorise an Android phone, and you choose the phone when two are connected.\n### Fixes\n- Wi-Fi: the app no longer reports a failure when the iPhone has just been found.",
-  "notes_es": "### Novedades\n- Laurzya iPhone pasa a ser Laurzya Mobile. Se conservan tus ajustes y accesos directos.\n- Teléfonos Android: fotos y vídeos, archivos, batería, almacenamiento e instalación de APK, por cable o por Wi-Fi.\n- Una guía ayuda a autorizar un teléfono Android, y eliges el teléfono cuando hay dos conectados.\n### Correcciones\n- Wi-Fi: la aplicación ya no anuncia un fallo cuando el iPhone acaba de ser encontrado.",
+  "version": "3.1.0",
+  "notes": "### Nouveautés\n- Mettre à jour iOS et iPadOS avec le câble, en gardant tes données : en ligne (téléchargement chez Apple) ou avec un fichier .ipsw.\n- Une sauvegarde complète récente, 50 % de batterie et 15 Go libres sont demandés avant de commencer.\n- Une mise à jour arrêtée en route peut être reprise.\n- Fonction nouvelle, pas encore essayée sur un vrai iPhone : commence par un appareil dont tu peux te passer.",
+  "notes_en": "### New\n- Update iOS and iPadOS by cable, keeping your data: online (download from Apple) or with an .ipsw file.\n- A recent full backup, 50% battery and 15 GB free are required before starting.\n- An update that stopped partway can be resumed.\n- New feature, not yet tried on a real iPhone: start with a device you can do without.",
+  "notes_es": "### Novedades\n- Actualizar iOS y iPadOS con el cable, conservando tus datos: en línea (descarga desde Apple) o con un archivo .ipsw.\n- Antes de empezar se piden una copia completa reciente, un 50 % de batería y 15 GB libres.\n- Una actualización detenida a mitad se puede reanudar.\n- Función nueva, aún no probada en un iPhone real: empieza con un dispositivo del que puedas prescindir.",
   "deb": {
-    "file": "3.0.0/laurzya-mobile_3.0.0_amd64.deb",
-    "sha256": "ac995aad10a500335971cadb887051b8a99346b4ccac4a8c1721a8d99382c30f"
-  },
-  "dmg": {
-    "file": "3.0.0/laurzya-mobile_3.0.0_universal.dmg",
-    "sha256": "599af48f5a4579b61a34c04f19d0db53e8595770d195b96caf4d8afa2492b28b"
+    "file": "3.1.0/laurzya-mobile_3.1.0_amd64.deb",
+    "sha256": "7164addf88a672fdbf1de089b9cb08358627f2f594ac0b73b3075cbd6aa16ffd"
   }
 }
