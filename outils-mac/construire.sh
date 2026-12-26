@@ -51,7 +51,7 @@ done
 for f in "$W"/fin-arm64/*; do n=$(basename "$f"); d=$([ "${n%.dylib}" = "$n" ] && echo bin || echo Frameworks)
   lipo -create "$f" "$W/fin-x86_64/$n" -output "$W/out/$d/$n"; strip -x "$W/out/$d/$n" 2>/dev/null || true; codesign -f -s - "$W/out/$d/$n"; done
 mkdir "$W/out/include"; cp -R "$W/arm64/include/libimobiledevice" "$W/arm64/include/plist" "$W/out/include/"
-if otool -L "$W"/out/bin/* "$W"/out/Frameworks/*.dylib | grep -E "$W|/opt/homebrew|/usr/local"; then echo "dépendance extérieure"; exit 1; fi
+if otool -L "$W"/out/bin/* "$W"/out/Frameworks/*.dylib | grep -E "^[[:space:]]+($W|/opt/homebrew|/usr/local)"; then echo "dépendance extérieure"; exit 1; fi
 for f in "$W"/out/bin/* "$W"/out/Frameworks/*.dylib; do lipo "$f" -verify_arch arm64 x86_64; echo "$(basename "$f") $(vtool -show-build "$f" | grep -m1 minos)"; done
 tar -C "$W/out" -cJf "$W/laurzya-outils-mac.tar.xz" .
 ls -l "$W/laurzya-outils-mac.tar.xz"; shasum -a 256 "$W/laurzya-outils-mac.tar.xz"
