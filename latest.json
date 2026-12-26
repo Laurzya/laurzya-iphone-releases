@@ -6,5 +6,9 @@
   "deb": {
     "file": "3.0.0/laurzya-mobile_3.0.0_amd64.deb",
     "sha256": "ac995aad10a500335971cadb887051b8a99346b4ccac4a8c1721a8d99382c30f"
+  },
+  "dmg": {
+    "file": "3.0.0/laurzya-mobile_3.0.0_universal.dmg",
+    "sha256": "599af48f5a4579b61a34c04f19d0db53e8595770d195b96caf4d8afa2492b28b"
   }
 }
