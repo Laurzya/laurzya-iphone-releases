@@ -1,0 +1,18 @@
+name: La version publiée s'ouvre-t-elle ?
+on:
+  push:
+    branches: [ "claude/project-thread-cfd0h2" ]
+    paths: [ ".github/workflows/essai-intel.yml" ]
+jobs:
+  essai:
+    strategy: { fail-fast: false, matrix: { os: [ macos-15-intel, macos-14 ] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 6
+    steps:
+      - run: |
+          sw_vers; uname -m; curl -fsSLO https://raw.githubusercontent.com/Laurzya/laurzya-iphone-releases/main/laurzya-mobile_latest_universal.dmg
+          hdiutil attach -quiet -nobrowse -mountpoint "$PWD/m" *.dmg; ditto "m/Laurzya Mobile.app" "/Applications/Laurzya Mobile.app"
+          open "/Applications/Laurzya Mobile.app"; sleep 20; screencapture -x ecran.png; pgrep -fl laurzya-mobile; cat ~/Library/Caches/laurzya-mobile/journal.log || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "ecran-${{ matrix.os }}", path: ecran.png }
