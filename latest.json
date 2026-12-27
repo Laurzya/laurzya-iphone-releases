@@ -6,5 +6,9 @@
   "deb": {
     "file": "3.1.0/laurzya-mobile_3.1.0_amd64.deb",
     "sha256": "7164addf88a672fdbf1de089b9cb08358627f2f594ac0b73b3075cbd6aa16ffd"
+  },
+  "rpm": {
+    "file": "3.1.0/laurzya-mobile-3.1.0-1.x86_64.rpm",
+    "sha256": "476f826ef123b83751bacdc5999e110dcf26899e2779dfa29267f5718b70e6a3"
   }
 }

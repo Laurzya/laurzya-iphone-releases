@@ -15,6 +15,12 @@ wget https://raw.githubusercontent.com/Laurzya/laurzya-iphone-releases/main/laur
 sudo apt install ./laurzya-mobile_latest_amd64.deb
 ```
 
+**Fedora 45**
+```
+wget https://raw.githubusercontent.com/Laurzya/laurzya-iphone-releases/main/laurzya-mobile-latest.x86_64.rpm
+sudo dnf install ./laurzya-mobile-latest.x86_64.rpm
+```
+
 **Mac (macOS 12 et plus, Intel et Apple Silicon)**
 
 [Télécharger le .dmg](https://raw.githubusercontent.com/Laurzya/laurzya-iphone-releases/main/laurzya-mobile_latest_universal.dmg), l'ouvrir et glisser l'application dans Applications.
