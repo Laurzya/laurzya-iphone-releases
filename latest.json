@@ -10,5 +10,9 @@
   "rpm": {
     "file": "3.1.0/laurzya-mobile-3.1.0-1.x86_64.rpm",
     "sha256": "476f826ef123b83751bacdc5999e110dcf26899e2779dfa29267f5718b70e6a3"
+  },
+  "dmg": {
+    "file": "3.1.0/laurzya-mobile_3.1.0_universal.dmg",
+    "sha256": "99665da58f6c25e604eff31a81e07d0a14de4f11348e26c48c85fc47fa47b05b"
   }
 }
