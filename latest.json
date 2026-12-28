@@ -1,0 +1,18 @@
+{
+  "version": "3.1.0",
+  "notes": "### Nouveautés\n- Mettre à jour iOS et iPadOS avec le câble, en gardant tes données : en ligne (téléchargement chez Apple) ou avec un fichier .ipsw.\n- Une sauvegarde complète récente, 50 % de batterie et 15 Go libres sont demandés avant de commencer.\n- Une mise à jour arrêtée en route peut être reprise.\n- Fonction nouvelle, pas encore essayée sur un vrai iPhone : commence par un appareil dont tu peux te passer.",
+  "notes_en": "### New\n- Update iOS and iPadOS by cable, keeping your data: online (download from Apple) or with an .ipsw file.\n- A recent full backup, 50% battery and 15 GB free are required before starting.\n- An update that stopped partway can be resumed.\n- New feature, not yet tried on a real iPhone: start with a device you can do without.",
+  "notes_es": "### Novedades\n- Actualizar iOS y iPadOS con el cable, conservando tus datos: en línea (descarga desde Apple) o con un archivo .ipsw.\n- Antes de empezar se piden una copia completa reciente, un 50 % de batería y 15 GB libres.\n- Una actualización detenida a mitad se puede reanudar.\n- Función nueva, aún no probada en un iPhone real: empieza con un dispositivo del que puedas prescindir.",
+  "deb": {
+    "file": "3.1.0/laurzya-mobile_3.1.0_amd64.deb",
+    "sha256": "7164addf88a672fdbf1de089b9cb08358627f2f594ac0b73b3075cbd6aa16ffd"
+  },
+  "rpm": {
+    "file": "3.1.0/laurzya-mobile-3.1.0-1.x86_64.rpm",
+    "sha256": "476f826ef123b83751bacdc5999e110dcf26899e2779dfa29267f5718b70e6a3"
+  },
+  "dmg": {
+    "file": "3.1.0/laurzya-mobile_3.1.0_universal.dmg",
+    "sha256": "99665da58f6c25e604eff31a81e07d0a14de4f11348e26c48c85fc47fa47b05b"
+  }
+}
