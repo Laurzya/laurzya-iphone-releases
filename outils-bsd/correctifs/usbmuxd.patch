@@ -1,0 +1,306 @@
+diff --git a/src/client.c b/src/client.c
+index 38cc616..025b517 100644
+--- a/src/client.c
++++ b/src/client.c
+@@ -82,7 +82,7 @@ static struct collection client_list;
+ mutex_t client_list_mutex;
+ static uint32_t client_number = 0;
+ 
+-#ifdef SO_PEERCRED
++#if defined(SO_PEERCRED) && !defined(__OpenBSD__)
+ static char* _get_process_name_by_pid(const int pid)
+ {
+ 	char* name = (char*)calloc(1024, sizeof(char));
+@@ -121,6 +121,14 @@ int client_read(struct mux_client *client, void *buffer, uint32_t len)
+ 	return recv(client->fd, buffer, len, 0);
+ }
+ 
++/* Like client_read, but the data stays in the socket. */
++int client_peek(struct mux_client *client, void *buffer, uint32_t len)
++{
++	if(client->state != CLIENT_CONNECTED)
++		return -1;
++	return recv(client->fd, buffer, len, MSG_PEEK);
++}
++
+ /**
+  * Send raw data to the client socket.
+  *
+@@ -233,7 +241,7 @@ int client_accept(int listenfd)
+ 	collection_add(&client_list, client);
+ 	mutex_unlock(&client_list_mutex);
+ 
+-#ifdef SO_PEERCRED
++#if defined(SO_PEERCRED) && !defined(__OpenBSD__)
+ 	if (log_level >= LL_INFO) {
+ 		struct ucred cr;
+ 		len = sizeof(struct ucred);
+@@ -269,7 +277,7 @@ void client_close(struct mux_client *client)
+ 		mutex_unlock(&client_list_mutex);
+ 		return;
+ 	}
+-#ifdef SO_PEERCRED
++#if defined(SO_PEERCRED) && !defined(__OpenBSD__)
+ 	if (log_level >= LL_INFO) {
+ 		struct ucred cr;
+ 		socklen_t len = sizeof(struct ucred);
+diff --git a/src/client.h b/src/client.h
+index ddc4cba..ede4f17 100644
+--- a/src/client.h
++++ b/src/client.h
+@@ -30,6 +30,7 @@ struct device_info;
+ struct mux_client;
+ 
+ int client_read(struct mux_client *client, void *buffer, uint32_t len);
++int client_peek(struct mux_client *client, void *buffer, uint32_t len);
+ int client_write(struct mux_client *client, void *buffer, uint32_t len);
+ int client_set_events(struct mux_client *client, short events);
+ void client_close(struct mux_client *client);
+diff --git a/src/device.c b/src/device.c
+index 5177f00..36e4319 100644
+--- a/src/device.c
++++ b/src/device.c
+@@ -501,7 +501,20 @@ void device_client_process(int device_id, struct mux_client *client, short event
+ 		// There is inbound trafic on the client socket,
+ 		// convert it to tcp and send to the device
+ 		// (if the device's input buffer is not full)
+-		size = client_read(conn->client, conn->ob_buf, conn->sendable);
++		uint32_t want = conn->sendable;
++#ifdef __OpenBSD__
++		// Laurzya: ugen(4) cannot send the empty packet that ends a transfer whose length is a multiple
++		// of the packet size. TCP data can be cut anywhere: hold back one byte, it goes with the next packet.
++		unsigned char probe[USB_MTU];
++		int head = ((conn->dev->version < 2) ? 8 : (int)sizeof(struct mux_header)) + (int)sizeof(struct tcphdr);
++		int mps = usb_get_max_packet_size(conn->dev->usbdev);
++		size = client_peek(conn->client, probe, want);
++		if(size > 1 && (head + size) % mps == 0)
++			want = size - 1;
++		else if(size > 0)
++			want = size;
++#endif
++		size = client_read(conn->client, conn->ob_buf, want);
+ 		if(size <= 0) {
+ 			if (size < 0) {
+ 				usbmuxd_log(LL_DEBUG, "error reading from client (%d)", size);
+diff --git a/src/usb.c b/src/usb.c
+index baecb90..4a32cbb 100644
+--- a/src/usb.c
++++ b/src/usb.c
+@@ -79,6 +79,11 @@ struct mode_context {
+ 
+ static struct collection device_list;
+ 
++// Laurzya: devices without a reachable usbmux interface (on OpenBSD, those taken by uaudio(4)).
++// They are left alone until unplugged, instead of being tried and logged every second.
++static uint8_t refused[256][256];
++static uint8_t present[256][256];
++
+ static struct timeval next_dev_poll_time;
+ 
+ static int devlist_failures;
+@@ -203,6 +208,7 @@ int usb_send(struct usb_device *dev, const unsigned char *buf, int length)
+ 		return res;
+ 	}
+ 	collection_add(&dev->tx_xfers, xfer);
++#ifndef __OpenBSD__ // ugen(4) cannot send a ZLP; device.c never builds such a packet
+ 	if (length % dev->wMaxPacketSize == 0) {
+ 		usbmuxd_log(LL_DEBUG, "Send ZLP");
+ 		// Send Zero Length Packet
+@@ -217,9 +223,15 @@ int usb_send(struct usb_device *dev, const unsigned char *buf, int length)
+ 		}
+ 		collection_add(&dev->tx_xfers, xfer);
+ 	}
++#endif
+ 	return 0;
+ }
+ 
++int usb_get_max_packet_size(struct usb_device *dev)
++{
++	return dev->wMaxPacketSize;
++}
++
+ // Callback from read operation
+ // Under normal operation this issues a new read transfer request immediately,
+ // doing a kind of read-callback loop
+@@ -598,6 +610,7 @@ static int set_valid_configuration(struct libusb_device* dev, struct usb_device
+ 			if((res = libusb_set_configuration(handle, j)) != 0) {
+ 				usbmuxd_log(LL_WARNING, "Could not set configuration %d for device %d-%d: %s", j, bus, address, libusb_error_name(res));
+ 				libusb_free_config_descriptor(config);
++				found = 0;
+ 				continue;
+ 			}
+ 		}
+@@ -640,6 +653,7 @@ static void device_complete_initialization(struct mode_context *context, struct
+ 	struct libusb_transfer *transfer;
+ 
+ 	if((res = set_valid_configuration(dev, usbdev, handle)) != 0) {
++		refused[bus][address] = 1;
+ 		usbdev->alive = 0;
+ 		return;
+ 	}
+@@ -745,6 +759,12 @@ static void switch_mode_cb(struct libusb_transfer* transfer)
+ 				context->bus, context->address, data[0]);
+ 			device_complete_initialization(context, transfer->dev_handle);
+ 		}
++#ifdef __OpenBSD__
++		else {
++			// The device comes back at the same address: forget the old one now.
++			dev->alive = 0;
++		}
++#endif
+ 	}
+ 	free(context);
+ 	if(transfer->buffer)
+@@ -824,6 +844,8 @@ static int usb_device_add(libusb_device* dev)
+ 	}
+ 	if(devdesc.idVendor != VID_APPLE)
+ 		return -1;
++	if(refused[bus][address])
++		return -1;
+ 	if((devdesc.idProduct != PID_APPLE_T2_COPROCESSOR) &&
+ 	   ((devdesc.idProduct < PID_APPLE_SILICON_RESTORE_LOW) ||
+ 		(devdesc.idProduct > PID_APPLE_SILICON_RESTORE_MAX)) &&
+@@ -884,6 +906,97 @@ static int usb_device_add(libusb_device* dev)
+ 	return 0;
+ }
+ 
++#ifdef __OpenBSD__
++// Android phones: adb runs as the normal user, but only root may open ugen(4).
++// Give the group wheel (the administrators) the nodes of a device that has an adb interface, and take them back when it leaves.
++// (The phone still asks its owner to accept each computer.)
++#include <fcntl.h>
++#include <unistd.h>
++#include <sys/ioctl.h>
++#include <sys/stat.h>
++#include <dev/usb/usb.h>
++
++static struct { uint8_t bus, address; int ugen; } adb_nodes[8];
++
++static void adb_chmod(int ugen, int bus, int open_it)
++{
++	char path[32];
++	for(int e=0; e<16; e++) {
++		snprintf(path, sizeof(path), "/dev/ugen%d.%02d", ugen, e);
++		chmod(path, open_it ? 0660 : 0600);
++	}
++	snprintf(path, sizeof(path), "/dev/usb%d", bus);
++	chmod(path, open_it ? 0660 : 0640);
++	usbmuxd_log(LL_NOTICE, "adb device ugen%d: access %s", ugen, open_it ? "opened" : "closed");
++}
++
++static int adb_ugen(int bus, int address)
++{
++	struct usb_device_info di;
++	char path[32];
++	int fd, n = -1;
++	snprintf(path, sizeof(path), "/dev/usb%d", bus);
++	if((fd = open(path, O_RDONLY | O_CLOEXEC)) < 0)
++		return -1;
++	memset(&di, 0, sizeof(di));
++	di.udi_addr = address;
++	if(ioctl(fd, USB_DEVICEINFO, &di) == 0) {
++		for(int i=0; i<USB_MAX_DEVNAMES && n < 0; i++)
++			if(sscanf(di.udi_devnames[i], "ugen%d", &n) != 1)
++				n = -1;
++	}
++	close(fd);
++	return n;
++}
++
++static int has_adb(libusb_device *dev)
++{
++	struct libusb_config_descriptor *c;
++	int yes = 0;
++	if(libusb_get_active_config_descriptor(dev, &c) != 0)
++		return 0;
++	for(int i=0; i<c->bNumInterfaces && !yes; i++) {
++		if(c->interface[i].num_altsetting < 1)
++			continue;
++		const struct libusb_interface_descriptor *d = &c->interface[i].altsetting[0];
++		yes = d->bInterfaceClass == 0xff && d->bInterfaceSubClass == 0x42 && d->bInterfaceProtocol == 1;
++	}
++	libusb_free_config_descriptor(c);
++	return yes;
++}
++
++static void adb_access(libusb_device **devs, int cnt)
++{
++	int max = sizeof(adb_nodes) / sizeof(adb_nodes[0]);
++	for(int n=0; n<max; n++) {
++		int here = 0;
++		if(!adb_nodes[n].address)
++			continue;
++		for(int i=0; i<cnt && !here; i++)
++			here = libusb_get_bus_number(devs[i]) == adb_nodes[n].bus && libusb_get_device_address(devs[i]) == adb_nodes[n].address && has_adb(devs[i]);
++		if(!here) {
++			adb_chmod(adb_nodes[n].ugen, adb_nodes[n].bus, 0);
++			adb_nodes[n].address = 0;
++		}
++	}
++	for(int i=0; i<cnt; i++) {
++		int bus = libusb_get_bus_number(devs[i]), address = libusb_get_device_address(devs[i]), known = 0, slot = -1, ugen;
++		for(int n=0; n<max; n++) {
++			if(!adb_nodes[n].address)
++				slot = n;
++			else if(adb_nodes[n].bus == bus && adb_nodes[n].address == address)
++				known = 1;
++		}
++		if(known || slot < 0 || !has_adb(devs[i]) || (ugen = adb_ugen(bus, address)) < 0)
++			continue;
++		adb_nodes[slot].bus = bus;
++		adb_nodes[slot].address = address;
++		adb_nodes[slot].ugen = ugen;
++		adb_chmod(ugen, bus, 1);
++	}
++}
++#endif
++
+ int usb_discover(void)
+ {
+ 	int cnt, i;
+@@ -909,6 +1022,9 @@ int usb_discover(void)
+ 	devlist_failures = 0;
+ 
+ 	usbmuxd_log(LL_SPEW, "usb_discover: scanning %d devices", cnt);
++#ifdef __OpenBSD__
++	adb_access(devs, cnt);
++#endif
+ 
+ 	// Mark all devices as dead, and do a mark-sweep like
+ 	// collection of dead devices
+@@ -918,6 +1034,13 @@ int usb_discover(void)
+ 
+ 	// Enumerate all USB devices and mark the ones we already know
+ 	// about as live, again
++	memset(present, 0, sizeof(present));
++	for(i=0; i<cnt; i++) {
++		present[libusb_get_bus_number(devs[i])][libusb_get_device_address(devs[i])] = 1;
++	}
++	for(i=0; i<256*256; i++) {
++		refused[i/256][i%256] &= present[i/256][i%256];
++	}
+ 	for(i=0; i<cnt; i++) {
+ 		libusb_device *dev = devs[i];
+ 		if (usb_device_add(dev) < 0) {
+@@ -1157,6 +1280,9 @@ int usb_init(void)
+ void usb_shutdown(void)
+ {
+ 	usbmuxd_log(LL_DEBUG, "usb_shutdown");
++#ifdef __OpenBSD__
++	adb_access(NULL, 0);
++#endif
+ 
+ #ifdef HAVE_LIBUSB_HOTPLUG_API
+ 	libusb_hotplug_deregister_callback(NULL, usb_hotplug_cb_handle);
+diff --git a/src/usb.h b/src/usb.h
+index 4667c0f..0bcd63d 100644
+--- a/src/usb.h
++++ b/src/usb.h
+@@ -64,6 +64,7 @@ const char *usb_get_serial(struct usb_device *dev);
+ uint32_t usb_get_location(struct usb_device *dev);
+ uint16_t usb_get_pid(struct usb_device *dev);
+ uint64_t usb_get_speed(struct usb_device *dev);
++int usb_get_max_packet_size(struct usb_device *dev);
+ void usb_get_fds(struct fdlist *list);
+ int usb_get_timeout(void);
+ int usb_send(struct usb_device *dev, const unsigned char *buf, int length);

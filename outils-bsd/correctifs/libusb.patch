@@ -1,0 +1,445 @@
+diff --git a/libusb/os/openbsd_usb.c b/libusb/os/openbsd_usb.c
+index 8e5e96c..38a0c17 100644
+--- a/libusb/os/openbsd_usb.c
++++ b/libusb/os/openbsd_usb.c
+@@ -33,6 +33,9 @@
+ 
+ #include <dev/usb/usb.h>
+ 
++#include <pthread.h>
++#include <signal.h>
++
+ #include "libusbi.h"
+ 
+ struct device_priv {
+@@ -42,8 +45,32 @@ struct device_priv {
+ 	usb_config_descriptor_t *cdesc;		/* active config descriptor */
+ };
+ 
++/*
++ * Laurzya: the kernel only offers blocking reads and writes on ugen(4).
++ * Each bulk or interrupt endpoint gets a thread that runs its transfers in
++ * order, so that submitting a transfer never blocks and a transfer waiting
++ * for data can be cancelled.
++ */
++struct transfer_priv {
++	struct usbi_transfer *next;
++	int status;			/* enum libusb_transfer_status */
++};
++
++struct worker {
++	pthread_t thread;
++	pthread_mutex_t lock;
++	pthread_cond_t cond;
++	int fd;
++	int in;
++	int stop;
++	int busy;			/* read(2) or write(2) running */
++	int cancel;			/* cancel the running transfer */
++	struct usbi_transfer *current;
++	struct usbi_transfer *head, *tail;
++};
++
+ struct handle_priv {
+-	int endpoints[USB_MAX_ENDPOINTS];
++	struct worker *workers[USB_MAX_ENDPOINTS][2];
+ };
+ 
+ /*
+@@ -80,14 +107,14 @@ static int obsd_handle_transfer_completion(struct usbi_transfer *);
+ static int _errno_to_libusb(int);
+ static int _cache_active_config_descriptor(struct libusb_device *);
+ static int _sync_control_transfer(struct usbi_transfer *);
+-static int _sync_gen_transfer(struct usbi_transfer *);
+-static int _access_endpoint(struct libusb_transfer *);
++static int _queue_transfer(struct usbi_transfer *);
++static void _stop_worker(struct worker *);
+ 
+ static int _bus_open(struct libusb_context *, int);
+ 
+ 
+ const struct usbi_os_backend usbi_backend = {
+-	.name = "Synchronous OpenBSD backend",
++	.name = "OpenBSD backend (one thread per endpoint)",
+ 	.get_device_list = obsd_get_device_list,
+ 	.open = obsd_open,
+ 	.close = obsd_close,
+@@ -112,6 +139,7 @@ const struct usbi_os_backend usbi_backend = {
+ 
+ 	.device_priv_size = sizeof(struct device_priv),
+ 	.device_handle_priv_size = sizeof(struct handle_priv),
++	.transfer_priv_size = sizeof(struct transfer_priv),
+ };
+ 
+ #define DEVPATH	"/dev/"
+@@ -265,6 +293,7 @@ obsd_close(struct libusb_device_handle *handle)
+ {
+ 	struct device_priv *dpriv = usbi_get_device_priv(handle->dev);
+ 
++	obsd_release_interface(handle, 0);
+ 	if (dpriv->devname) {
+ 		usbi_dbg(usbi_handle_ctx(handle), "close: fd %d", dpriv->fd);
+ 
+@@ -347,14 +376,9 @@ obsd_set_configuration(struct libusb_device_handle *handle, int config)
+ int
+ obsd_claim_interface(struct libusb_device_handle *handle, uint8_t iface)
+ {
+-	struct handle_priv *hpriv = usbi_get_device_handle_priv(handle);
+-	int i;
+-
++	UNUSED(handle);
+ 	UNUSED(iface);
+ 
+-	for (i = 0; i < USB_MAX_ENDPOINTS; i++)
+-		hpriv->endpoints[i] = -1;
+-
+ 	return LIBUSB_SUCCESS;
+ }
+ 
+@@ -362,13 +386,16 @@ int
+ obsd_release_interface(struct libusb_device_handle *handle, uint8_t iface)
+ {
+ 	struct handle_priv *hpriv = usbi_get_device_handle_priv(handle);
+-	int i;
++	int i, d;
+ 
+ 	UNUSED(iface);
+ 
+ 	for (i = 0; i < USB_MAX_ENDPOINTS; i++)
+-		if (hpriv->endpoints[i] >= 0)
+-			close(hpriv->endpoints[i]);
++		for (d = 0; d < 2; d++)
++			if (hpriv->workers[i][d]) {
++				_stop_worker(hpriv->workers[i][d]);
++				hpriv->workers[i][d] = NULL;
++			}
+ 
+ 	return LIBUSB_SUCCESS;
+ }
+@@ -439,10 +466,12 @@ int
+ obsd_submit_transfer(struct usbi_transfer *itransfer) REQUIRES(itransfer->lock)
+ {
+ 	struct libusb_transfer *transfer;
++	struct transfer_priv *tpriv = usbi_get_transfer_priv(itransfer);
+ 	int err = 0;
+ 
+ 	usbi_dbg(usbi_itransfer_ctx(itransfer), " ");
+ 
++	tpriv->status = LIBUSB_TRANSFER_COMPLETED;
+ 	transfer = usbi_transfer_to_libusb_transfer(itransfer);
+ 
+ 	switch (transfer->type) {
+@@ -450,12 +479,7 @@ obsd_submit_transfer(struct usbi_transfer *itransfer) REQUIRES(itransfer->lock)
+ 		err = _sync_control_transfer(itransfer);
+ 		break;
+ 	case LIBUSB_TRANSFER_TYPE_ISOCHRONOUS:
+-		if (usbi_is_xferout(transfer)) {
+-			/* Isochronous write is not supported */
+-			err = LIBUSB_ERROR_NOT_SUPPORTED;
+-			break;
+-		}
+-		err = _sync_gen_transfer(itransfer);
++		err = LIBUSB_ERROR_NOT_SUPPORTED;
+ 		break;
+ 	case LIBUSB_TRANSFER_TYPE_BULK:
+ 	case LIBUSB_TRANSFER_TYPE_INTERRUPT:
+@@ -464,8 +488,7 @@ obsd_submit_transfer(struct usbi_transfer *itransfer) REQUIRES(itransfer->lock)
+ 			err = LIBUSB_ERROR_NOT_SUPPORTED;
+ 			break;
+ 		}
+-		err = _sync_gen_transfer(itransfer);
+-		break;
++		return _queue_transfer(itransfer);
+ 	case LIBUSB_TRANSFER_TYPE_BULK_STREAM:
+ 		err = LIBUSB_ERROR_NOT_SUPPORTED;
+ 		break;
+@@ -482,17 +505,57 @@ obsd_submit_transfer(struct usbi_transfer *itransfer) REQUIRES(itransfer->lock)
+ int
+ obsd_cancel_transfer(struct usbi_transfer *itransfer)
+ {
+-	UNUSED(itransfer);
+-
+-	usbi_dbg(usbi_itransfer_ctx(itransfer), " ");
+-
+-	return LIBUSB_ERROR_NOT_SUPPORTED;
++	struct libusb_transfer *transfer = usbi_transfer_to_libusb_transfer(itransfer);
++	struct handle_priv *hpriv = usbi_get_device_handle_priv(transfer->dev_handle);
++	struct transfer_priv *tpriv = usbi_get_transfer_priv(itransfer), *p;
++	struct worker *w = hpriv->workers[UE_GET_ADDR(transfer->endpoint)][usbi_is_xferin(transfer)];
++	struct usbi_transfer *it, *prev = NULL;
++
++	if (transfer->type == LIBUSB_TRANSFER_TYPE_CONTROL || w == NULL)
++		return LIBUSB_ERROR_NOT_FOUND;
++
++	pthread_mutex_lock(&w->lock);
++	if (w->current == itransfer) {
++		/* The signal may come just before read(2): send it until the thread has seen it. */
++		w->cancel = 1;
++		while (w->current == itransfer) {
++			if (w->busy)
++				pthread_kill(w->thread, SIGURG);
++			pthread_mutex_unlock(&w->lock);
++			usleep(500);
++			pthread_mutex_lock(&w->lock);
++		}
++		pthread_mutex_unlock(&w->lock);
++		return LIBUSB_SUCCESS;
++	}
++	for (it = w->head; it != NULL; prev = it, it = p->next) {
++		p = usbi_get_transfer_priv(it);
++		if (it != itransfer)
++			continue;
++		if (prev)
++			((struct transfer_priv *)usbi_get_transfer_priv(prev))->next = p->next;
++		else
++			w->head = p->next;
++		if (w->tail == it)
++			w->tail = prev;
++		break;
++	}
++	pthread_mutex_unlock(&w->lock);
++	if (it == NULL)
++		return LIBUSB_ERROR_NOT_FOUND;
++	tpriv->status = LIBUSB_TRANSFER_CANCELLED;
++	usbi_signal_transfer_completion(itransfer);
++	return LIBUSB_SUCCESS;
+ }
+ 
+ int
+ obsd_handle_transfer_completion(struct usbi_transfer *itransfer)
+ {
+-	return usbi_handle_transfer_completion(itransfer, LIBUSB_TRANSFER_COMPLETED);
++	struct transfer_priv *tpriv = usbi_get_transfer_priv(itransfer);
++
++	if (tpriv->status == LIBUSB_TRANSFER_CANCELLED)
++		return usbi_handle_transfer_cancellation(itransfer);
++	return usbi_handle_transfer_completion(itransfer, tpriv->status);
+ }
+ 
+ int
+@@ -633,78 +696,166 @@ _sync_control_transfer(struct usbi_transfer *itransfer)
+ 	return 0;
+ }
+ 
+-int
+-_access_endpoint(struct libusb_transfer *transfer)
++static void
++_wakeup(int sig)
+ {
+-	struct handle_priv *hpriv;
+-	struct device_priv *dpriv;
+-	char devnode[16];
+-	int fd, endpt;
+-	mode_t mode;
+-
+-	hpriv = usbi_get_device_handle_priv(transfer->dev_handle);
+-	dpriv = usbi_get_device_priv(transfer->dev_handle->dev);
+-
+-	endpt = UE_GET_ADDR(transfer->endpoint);
+-	mode = usbi_is_xferin(transfer) ? O_RDONLY : O_WRONLY;
++	UNUSED(sig);	/* only there to interrupt read(2) and write(2) */
++}
+ 
+-	usbi_dbg(usbi_transfer_ctx(transfer), "endpoint %d mode %d", endpt, mode);
++static void *
++_worker_main(void *arg)
++{
++	struct worker *w = arg;
++	struct libusb_transfer *transfer;
++	struct transfer_priv *tpriv;
++	struct usbi_transfer *it;
++	sigset_t set;
++	ssize_t nr;
++	int err, len, done;
++
++	sigfillset(&set);
++	sigdelset(&set, SIGURG);
++	pthread_sigmask(SIG_SETMASK, &set, NULL);
++
++	pthread_mutex_lock(&w->lock);
++	for (;;) {
++		while (w->head == NULL && !w->stop)
++			pthread_cond_wait(&w->cond, &w->lock);
++		if (w->head == NULL)
++			break;
++		it = w->head;
++		tpriv = usbi_get_transfer_priv(it);
++		w->head = tpriv->next;
++		if (w->head == NULL)
++			w->tail = NULL;
++		w->current = it;
++		w->cancel = 0;
++		transfer = usbi_transfer_to_libusb_transfer(it);
++		len = transfer->length;
++		done = 0;
++		tpriv->status = LIBUSB_TRANSFER_COMPLETED;
++		for (;;) {
++			if (w->cancel) {
++				tpriv->status = LIBUSB_TRANSFER_CANCELLED;
++				break;
++			}
++			w->busy = 1;
++			pthread_mutex_unlock(&w->lock);
++			nr = w->in ? read(w->fd, transfer->buffer, len) :
++			    write(w->fd, transfer->buffer + done, len - done);
++			err = errno;
++			pthread_mutex_lock(&w->lock);
++			w->busy = 0;
++			if (nr < 0 && err == EINTR)
++				continue;
++			if (nr < 0) {
++				tpriv->status = err == ENXIO || err == ENODEV ?
++				    LIBUSB_TRANSFER_NO_DEVICE : LIBUSB_TRANSFER_ERROR;
++				break;
++			}
++			done += nr;
++			if (w->in || done >= len || nr == 0)
++				break;
++		}
++		it->transferred = done;
++		w->current = NULL;
++		pthread_mutex_unlock(&w->lock);
++		/* The transfer may be freed as soon as this is called. */
++		usbi_signal_transfer_completion(it);
++		pthread_mutex_lock(&w->lock);
++	}
++	pthread_mutex_unlock(&w->lock);
++	return NULL;
++}
+ 
+-	if (hpriv->endpoints[endpt] < 0) {
+-		/* Pick the right endpoint node */
+-		snprintf(devnode, sizeof(devnode), DEVPATH "%s.%02d",
+-		    dpriv->devname, endpt);
++static void
++_stop_worker(struct worker *w)
++{
++	pthread_mutex_lock(&w->lock);
++	w->stop = 1;
++	pthread_cond_signal(&w->cond);
++	pthread_mutex_unlock(&w->lock);
++	pthread_join(w->thread, NULL);
++	close(w->fd);
++	pthread_cond_destroy(&w->cond);
++	pthread_mutex_destroy(&w->lock);
++	free(w);
++}
+ 
+-		/* We may need to read/write to the same endpoint later. */
+-		if (((fd = open(devnode, O_RDWR)) < 0) && (errno == ENXIO))
+-			if ((fd = open(devnode, mode)) < 0)
+-				return -1;
++static int
++_start_worker(struct libusb_transfer *transfer, struct worker **out)
++{
++	struct device_priv *dpriv = usbi_get_device_priv(transfer->dev_handle->dev);
++	struct sigaction sa;
++	struct worker *w;
++	char devnode[24];
++	int err, on = 1, none = 0;
+ 
+-		hpriv->endpoints[endpt] = fd;
++	if ((w = calloc(1, sizeof(*w))) == NULL)
++		return LIBUSB_ERROR_NO_MEM;
++	w->in = usbi_is_xferin(transfer);
++	snprintf(devnode, sizeof(devnode), DEVPATH "%s.%02d", dpriv->devname,
++	    UE_GET_ADDR(transfer->endpoint));
++	w->fd = open(devnode, (w->in ? O_RDONLY : O_WRONLY) | O_CLOEXEC);
++	if (w->fd < 0) {
++		err = errno;
++		free(w);
++		return _errno_to_libusb(err);
+ 	}
+-
+-	return hpriv->endpoints[endpt];
++	/* No kernel timeout: libusb cancels late transfers itself. */
++	if (ioctl(w->fd, USB_SET_TIMEOUT, &none) < 0 ||
++	    (w->in && ioctl(w->fd, USB_SET_SHORT_XFER, &on) < 0)) {
++		err = errno;
++		close(w->fd);
++		free(w);
++		return _errno_to_libusb(err);
++	}
++	memset(&sa, 0, sizeof(sa));
++	sa.sa_handler = _wakeup;	/* no SA_RESTART */
++	sigemptyset(&sa.sa_mask);
++	sigaction(SIGURG, &sa, NULL);
++	pthread_mutex_init(&w->lock, NULL);
++	pthread_cond_init(&w->cond, NULL);
++	if (pthread_create(&w->thread, NULL, _worker_main, w) != 0) {
++		close(w->fd);
++		pthread_cond_destroy(&w->cond);
++		pthread_mutex_destroy(&w->lock);
++		free(w);
++		return LIBUSB_ERROR_NO_MEM;
++	}
++	*out = w;
++	return LIBUSB_SUCCESS;
+ }
+ 
+ int
+-_sync_gen_transfer(struct usbi_transfer *itransfer)
++_queue_transfer(struct usbi_transfer *itransfer)
+ {
+-	struct libusb_transfer *transfer;
+-	struct device_priv *dpriv;
+-	int fd, nr = 1;
+-
+-	transfer = usbi_transfer_to_libusb_transfer(itransfer);
+-	dpriv = usbi_get_device_priv(transfer->dev_handle->dev);
++	struct libusb_transfer *transfer = usbi_transfer_to_libusb_transfer(itransfer);
++	struct handle_priv *hpriv = usbi_get_device_handle_priv(transfer->dev_handle);
++	struct device_priv *dpriv = usbi_get_device_priv(transfer->dev_handle->dev);
++	struct transfer_priv *tpriv = usbi_get_transfer_priv(itransfer);
++	struct worker **slot = &hpriv->workers[UE_GET_ADDR(transfer->endpoint)][usbi_is_xferin(transfer)];
++	struct worker *w;
++	int err;
+ 
+ 	if (dpriv->devname == NULL)
+ 		return LIBUSB_ERROR_NOT_SUPPORTED;
+-
+-	/*
+-	 * Bulk, Interrupt or Isochronous transfer depends on the
+-	 * endpoint and thus the node to open.
+-	 */
+-	if ((fd = _access_endpoint(transfer)) < 0)
+-		return _errno_to_libusb(errno);
+-
+-	if (ioctl(fd, USB_SET_TIMEOUT, &transfer->timeout) < 0)
+-		return _errno_to_libusb(errno);
+-
+-	if (usbi_is_xferin(transfer)) {
+-		if ((transfer->flags & LIBUSB_TRANSFER_SHORT_NOT_OK) == 0)
+-			if (ioctl(fd, USB_SET_SHORT_XFER, &nr) < 0)
+-				return _errno_to_libusb(errno);
+-
+-		nr = read(fd, transfer->buffer, transfer->length);
+-	} else {
+-		nr = write(fd, transfer->buffer, transfer->length);
+-	}
+-
+-	if (nr < 0)
+-		return _errno_to_libusb(errno);
+-
+-	itransfer->transferred = nr;
+-
+-	return 0;
++	/* ugen(4) cannot send a zero-length packet. */
++	if (usbi_is_xferout(transfer) && transfer->length == 0)
++		return LIBUSB_ERROR_NOT_SUPPORTED;
++	if (*slot == NULL && (err = _start_worker(transfer, slot)) != LIBUSB_SUCCESS)
++		return err;
++	w = *slot;
++	tpriv->next = NULL;
++	pthread_mutex_lock(&w->lock);
++	if (w->tail)
++		((struct transfer_priv *)usbi_get_transfer_priv(w->tail))->next = itransfer;
++	else
++		w->head = itransfer;
++	w->tail = itransfer;
++	pthread_cond_signal(&w->cond);
++	pthread_mutex_unlock(&w->lock);
++	return LIBUSB_SUCCESS;
+ }
+ 
+ int

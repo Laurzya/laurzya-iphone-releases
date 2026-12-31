@@ -1,0 +1,111 @@
+diff -ruN -x Cargo.toml.orig -x .cargo-ok -x .cargo_vcs_info.json a/src/unix.rs b/src/unix.rs
+--- a/src/unix.rs	2026-12-29 02:01:33.164321625 +0000
++++ b/src/unix.rs	2026-12-29 02:01:33.168387121 +0000
+@@ -33,7 +33,28 @@
+     }
+ }
+ 
+-//
++/// OpenBSD has ip_mreqn (netinet/in.h), but neither libc nor socket2 know it.
++#[cfg(target_os = "openbsd")]
++fn membership(
++    fd: RawFd,
++    option: libc::c_int,
++    group: &Ipv4Addr,
++    interface: &InterfaceIndexOrAddress,
++) -> io::Result<()> {
++    #[repr(C)]
++    #[derive(Clone, Copy)]
++    struct Mreqn {
++        group: [u8; 4],
++        address: [u8; 4],
++        index: libc::c_int,
++    }
++    let (address, index) = match interface {
++        InterfaceIndexOrAddress::Index(i) => ([0; 4], *i as libc::c_int),
++        InterfaceIndexOrAddress::Address(a) => (a.octets(), 0),
++    };
++    unsafe { setsockopt(fd, libc::IPPROTO_IP, option, Mreqn { group: group.octets(), address, index }) }
++}
++
+ pub struct PktInfoUdpSocket {
+     socket: Socket,
+     domain: Domain,
+@@ -56,7 +77,7 @@
+         let socket = Socket::new(domain, Type::DGRAM, Some(Protocol::UDP))?;
+ 
+         match domain {
+-            #[cfg(target_os = "freebsd")]
++            #[cfg(any(target_os = "freebsd", target_os = "openbsd"))]
+             Domain::IPV4 => unsafe {
+                 setsockopt(
+                     socket.as_raw_fd(),
+@@ -66,7 +87,7 @@
+                 )?;
+                 setsockopt(socket.as_raw_fd(), libc::IPPROTO_IP, libc::IP_RECVIF, 1)?;
+             },
+-            #[cfg(not(target_os = "freebsd"))]
++            #[cfg(not(any(target_os = "freebsd", target_os = "openbsd")))]
+             Domain::IPV4 => unsafe {
+                 setsockopt(socket.as_raw_fd(), libc::IPPROTO_IP, libc::IP_PKTINFO, 1)?;
+             },
+@@ -109,6 +130,9 @@
+         addr: &Ipv4Addr,
+         interface: &InterfaceIndexOrAddress,
+     ) -> io::Result<()> {
++        #[cfg(target_os = "openbsd")]
++        return membership(self.as_raw_fd(), libc::IP_ADD_MEMBERSHIP, addr, interface);
++        #[cfg(not(target_os = "openbsd"))]
+         self.socket.join_multicast_v4_n(addr, interface)
+     }
+ 
+@@ -117,6 +141,9 @@
+         addr: &Ipv4Addr,
+         interface: &InterfaceIndexOrAddress,
+     ) -> io::Result<()> {
++        #[cfg(target_os = "openbsd")]
++        return membership(self.as_raw_fd(), libc::IP_DROP_MEMBERSHIP, addr, interface);
++        #[cfg(not(target_os = "openbsd"))]
+         self.socket.leave_multicast_v4_n(addr, interface)
+     }
+ 
+@@ -174,13 +201,13 @@
+         let mut msg_iov = IoSliceMut::new(buf);
+         let mut cmsg = {
+             let space = if self.domain == Domain::IPV4 {
+-                #[cfg(target_os = "freebsd")]
++                #[cfg(any(target_os = "freebsd", target_os = "openbsd"))]
+                 unsafe {
+                     libc::CMSG_SPACE(mem::size_of::<libc::in_addr>() as libc::c_uint) as usize
+                         + libc::CMSG_SPACE(mem::size_of::<libc::sockaddr_dl>() as libc::c_uint)
+                             as usize
+                 }
+-                #[cfg(not(target_os = "freebsd"))]
++                #[cfg(not(any(target_os = "freebsd", target_os = "openbsd")))]
+                 unsafe {
+                     libc::CMSG_SPACE(mem::size_of::<libc::in_pktinfo>() as libc::c_uint) as usize
+                 }
+@@ -237,7 +264,7 @@
+             let p = unsafe { libc::CMSG_DATA(h) };
+ 
+             match (h.cmsg_level, h.cmsg_type) {
+-                #[cfg(not(target_os = "freebsd"))]
++                #[cfg(not(any(target_os = "freebsd", target_os = "openbsd")))]
+                 (libc::IPPROTO_IP, libc::IP_PKTINFO) => {
+                     let pktinfo = unsafe { ptr::read_unaligned(p as *const libc::in_pktinfo) };
+                     if_index = Some(pktinfo.ipi_ifindex as u64);
+@@ -245,12 +272,12 @@
+                         pktinfo.ipi_addr.s_addr,
+                     ))));
+                 }
+-                #[cfg(target_os = "freebsd")]
++                #[cfg(any(target_os = "freebsd", target_os = "openbsd"))]
+                 (libc::IPPROTO_IP, libc::IP_RECVDSTADDR) => {
+                     let in_addr = unsafe { ptr::read_unaligned(p as *const libc::in_addr) };
+                     addr_dst = Some(IpAddr::V4(Ipv4Addr::from(in_addr.s_addr.to_ne_bytes())));
+                 }
+-                #[cfg(target_os = "freebsd")]
++                #[cfg(any(target_os = "freebsd", target_os = "openbsd"))]
+                 (libc::IPPROTO_IP, libc::IP_RECVIF) => {
+                     let sockaddr = unsafe { ptr::read_unaligned(p as *const libc::sockaddr_dl) };
+                     if_index = Some(sockaddr.sdl_index as u64);

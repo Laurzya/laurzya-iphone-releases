@@ -1,0 +1,14 @@
+{
+  "version": "3.2.0",
+  "notes": "### Nouveautés\n- Bouton « Exporter… » dès que tu choisis une photo : tu décides du dossier à chaque fois, pour une ou plusieurs photos, en pleine taille.\n- Clic droit sur une photo : exporter ou importer, sans passer par l'ancien menu qui n'enregistrait qu'un petit aperçu.\n- L'onglet « Batterie » devient « Informations » : modèle, version du système, stockage, batterie et numéros de série, avec le câble ou en Wi-Fi.",
+  "notes_en": "### New\n- “Export…” button as soon as you select a photo: you choose the folder every time, for one or several photos, in full size.\n- Right-click a photo to export or import it, instead of the old menu that only saved a small preview.\n- The “Battery” tab becomes “Information”: model, system version, storage, battery and serial numbers, by cable or Wi-Fi.",
+  "notes_es": "### Novedades\n- Botón «Exportar…» en cuanto eliges una foto: decides la carpeta cada vez, para una o varias fotos, a tamaño completo.\n- Clic derecho en una foto para exportarla o importarla, sin el antiguo menú que solo guardaba una vista previa pequeña.\n- La pestaña «Batería» pasa a ser «Información»: modelo, versión del sistema, almacenamiento, batería y números de serie, con cable o por Wi-Fi.",
+  "deb": {
+    "file": "3.2.0/laurzya-mobile_3.2.0_amd64.deb",
+    "sha256": "4735e7e020e656ba8324490fc212e7cf4c5c9207bfac8f7c1274b7c10aa6f9eb"
+  },
+  "rpm": {
+    "file": "3.2.0/laurzya-mobile-3.2.0-1.x86_64.rpm",
+    "sha256": "e706926c41dafb79f374b4d9dc28250de1ac4848afb8ec75b9551a3461ae7011"
+  }
+}
